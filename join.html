@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#F5F5F5">
 <title>Get the app — With Him</title>
 <meta name="description" content="With Him is now on the App Store for iPhone. Read the whole Bible for free, wake with a verse, and pause a long scroll with Scripture.">
@@ -90,11 +91,26 @@
   </div>
 </header>
 <main id="main">
+  <section class="hero" id="circle-invite" aria-labelledby="invite-title" hidden>
+    <div class="container">
+      <div class="hero-copy">
+        <h1 id="invite-title">Join a Circle in With Him</h1>
+        <p class="lede">Invite code: <strong id="invite-code" translate="no"></strong></p>
+        <div class="cta-row">
+          <a class="btn btn-primary btn-lg" id="invite-open">Open in With Him</a>
+          <a class="text-link" href="https://apps.apple.com/us/app/with-him-wake-in-the-words/id6795353533">Get With Him on the App Store</a>
+        </div>
+        <p class="cta-note">If the link doesn’t open the app, open With Him and sign in. Go to <strong>Faith → Circles</strong> and enter the invite code above.</p>
+      </div>
+    </div>
+  </section>
+  <div id="download-content">
   <section class="hero" aria-labelledby="hero-title">
     <div class="container hero-grid">
       <div class="hero-copy">
         <p class="availability">Now on the App Store</p>
         <h1 id="hero-title">Get <span>With Him.</span></h1>
+        <p class="lede" id="invite-invalid" hidden>This invite link doesn’t have a valid code. Ask the sender for a new link, or enter the code from their message in <strong>Faith → Circles</strong>.</p>
         <p class="lede">An iPhone Bible app that meets you in two easy-to-lose moments: when you wake and when you’ve been scrolling too long. Come back to the Word, one verse at a time.</p>
         <div class="cta-row">
           <a class="btn btn-primary btn-lg" href="https://apps.apple.com/us/app/with-him-wake-in-the-words/id6795353533">Get With Him on the App Store</a>
@@ -141,6 +157,7 @@
       <a class="btn btn-primary btn-lg" href="https://apps.apple.com/us/app/with-him-wake-in-the-words/id6795353533">Open in the App Store</a>
     </div>
   </section>
+  </div>
 </main>
 <footer>
   <div class="container">
@@ -151,5 +168,25 @@
     <p class="foot-note">With Him is available for iPhone on the App Store.</p>
   </div>
 </footer>
+<script>
+(() => {
+  const input = new URLSearchParams(window.location.search).get('code');
+  if (input === null) return;
+
+  // Match the app’s six-character invite alphabet; spaces and dashes are separators.
+  const code = input.replace(/[ -]/g, '');
+  if (!/^[2-9A-HJ-NP-Z]{6}$/i.test(code)) {
+    document.getElementById('invite-invalid').hidden = false;
+    return;
+  }
+
+  const normalized = code.toUpperCase();
+  document.getElementById('invite-code').textContent = normalized;
+  document.getElementById('invite-open').href = `withhim://circles/join?code=${normalized}`;
+  document.getElementById('download-content').hidden = true;
+  document.getElementById('circle-invite').hidden = false;
+  document.title = 'Join a Circle — With Him';
+})();
+</script>
 </body>
 </html>
