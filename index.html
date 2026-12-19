@@ -222,7 +222,7 @@ p { margin: 0; }
 .day-intro { margin-bottom: clamp(32px, 5vw, 72px); }
 .day-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: clamp(40px, 7vw, 108px); }
 .day-stage { position: sticky; top: 8svh; height: 84svh; display: grid; place-items: center; isolation: isolate; }
-.day-sky { position: absolute; inset: 0; z-index: -1; transition: opacity .65s ease; opacity: 0; border-radius: 50% 50% 16px 16px / 34% 34% 16px 16px; }
+.day-sky { position: absolute; inset: 0; z-index: -1; transition: opacity .65s ease; opacity: 0; border-radius: 16px; }
 .day-sky.dawn { background: linear-gradient(#f5ca96, var(--blush)); opacity: 1; }
 .day-sky.noon { background: linear-gradient(#b9cfd9, #f3e7d3); }
 .day-sky.night { background: var(--night-sky), linear-gradient(var(--night), #554638); }
