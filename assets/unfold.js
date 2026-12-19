@@ -10,6 +10,11 @@
   const unavailableVideos = new Set();
   const demoToggle = document.getElementById('demo-toggle');
   let demosPaused = false;
+  let finishPainting;
+
+  function motionBlocked() {
+    return motion.matches || demosPaused || document.hidden;
+  }
 
   function showPoster(video) {
     video.pause();
@@ -84,41 +89,67 @@
     return span;
   });
   verse.replaceChildren(...spans.flatMap((span, i) => i ? [document.createTextNode(' '), span] : [span]));
-  let heroDelay;
-  let heroReading;
-  let heroFinish;
+  let heroState = 'waiting';
+  let heroObserver;
+  let heroTimer;
 
   function finishHero() {
-    window.clearTimeout(heroDelay);
-    window.clearInterval(heroReading);
-    window.clearTimeout(heroFinish);
+    if (heroState === 'done') return;
+    heroState = 'done';
+    heroObserver?.disconnect();
+    window.clearTimeout(heroTimer);
     spans.forEach(span => span.classList.add('lit'));
     screen.classList.remove('listening');
     chip.classList.remove('ringing');
     chip.classList.add('done');
-    chipText.textContent = 'Alarm off. Good morning.';
+    chipText.textContent = 'Alarm off';
   }
 
-  if (motion.matches || document.hidden) {
-    finishHero();
-  } else {
+  function startHero() {
+    heroState = 'playing';
     chip.classList.add('ringing');
-    heroDelay = window.setTimeout(() => {
-      screen.classList.add('listening');
-      let index = 0;
+    let index = 0;
+    function lightNextWord() {
       spans[index++].classList.add('lit');
-      heroReading = window.setInterval(() => {
-        spans[index++].classList.add('lit');
-        if (index === spans.length) {
-          window.clearInterval(heroReading);
-          heroFinish = window.setTimeout(finishHero, 500);
-        }
-      }, 230);
+      heroTimer = index < spans.length
+        ? window.setTimeout(lightNextWord, 230)
+        : window.setTimeout(finishHero, 500);
+    }
+    heroTimer = window.setTimeout(() => {
+      screen.classList.add('listening');
+      chipText.textContent = 'Reading aloud';
+      lightNextWord();
     }, 1400);
   }
 
-  // A sticky stage is an enhancement only. Without observers or with reduced
-  // motion, every moment has its own still and all copy stays in normal flow.
+  if (!hasObserver || motionBlocked()) {
+    finishHero();
+  } else {
+    const startRatio = 0.4;
+    heroObserver = new IntersectionObserver(entries => {
+      if (motionBlocked()) {
+        finishHero();
+        return;
+      }
+      for (const entry of entries) {
+        if (heroState === 'waiting' && entry.isIntersecting && entry.intersectionRatio >= startRatio) {
+          startHero();
+        } else if (heroState === 'playing' && !entry.isIntersecting) {
+          finishHero();
+        }
+      }
+    }, { threshold: [0, startRatio] });
+    heroObserver.observe(screen);
+  }
+
+  function finishDemos() {
+    finishHero();
+    finishPainting?.();
+  }
+
+  // The sticky stage needs room for both the phone and the reading column.
+  // Compact layouts and reduced motion keep the media inline with each moment.
+  const wideDay = window.matchMedia('(min-width: 901px) and (min-height: 651px)');
   const day = document.getElementById('mechanism');
   const momentMarkers = [...day.querySelectorAll('.moment time')];
   const stageMedia = [...day.querySelectorAll('.day-stage [data-for]')];
@@ -133,7 +164,7 @@
 
   function syncDay() {
     if (!dayReady) return;
-    const readingLine = window.innerHeight * (window.innerWidth <= 900 ? 0.72 : 0.6);
+    const readingLine = window.innerHeight * 0.6;
     let active = 'dawn';
     momentMarkers.forEach(marker => {
       if (marker.getBoundingClientRect().top <= readingLine) {
@@ -144,7 +175,7 @@
   }
 
   function configureDay() {
-    dayReady = hasObserver && !motion.matches;
+    dayReady = hasObserver && !motion.matches && wideDay.matches;
     root.classList.toggle('day-ready', dayReady);
     if (dayReady) syncDay();
     else setMoment('dawn');
@@ -152,34 +183,38 @@
 
   function syncDemoControl() {
     demoToggle.disabled = motion.matches;
+    demoToggle.dataset.paused = String(demosPaused);
     demoToggle.textContent = motion.matches ? 'Motion reduced' : demosPaused ? 'Play demos' : 'Pause demos';
   }
 
   demoToggle.hidden = false;
   demoToggle.addEventListener('click', () => {
     demosPaused = !demosPaused;
-    if (demosPaused) finishHero();
+    if (demosPaused) finishDemos();
     syncDemoControl();
     syncVideos();
   });
 
-  function preferenceChanged() {
-    if (motion.matches) finishHero();
+  function motionContextChanged() {
+    if (motion.matches) finishDemos();
     configureDay();
     syncDemoControl();
     syncVideos();
     scheduleViewport();
   }
-  motion.addEventListener('change', preferenceChanged);
+  for (const query of [motion, wideDay]) {
+    if (query.addEventListener) query.addEventListener('change', motionContextChanged);
+    else query.addListener(motionContextChanged);
+  }
   configureDay();
   syncDemoControl();
 
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) finishHero();
+    if (document.hidden) finishDemos();
     syncVideos();
   });
   window.addEventListener('pagehide', () => {
-    finishHero();
+    finishDemos();
     videos.forEach(video => video.pause());
   });
   window.addEventListener('pageshow', () => {
@@ -187,49 +222,6 @@
     syncVideos();
     scheduleViewport();
   });
-
-  // GSAP's media-query context reverts its tweens/ScrollTriggers when the
-  // preference changes, including all inline transforms and word opacities.
-  // https://gsap.com/docs/v3/GSAP/gsap.matchMedia()/
-  if (hasObserver && window.gsap && window.ScrollTrigger) {
-    const gsap = window.gsap;
-    const ScrollTrigger = window.ScrollTrigger;
-    gsap.registerPlugin(ScrollTrigger);
-    const statement = document.getElementById('honest-title');
-    const statementText = statement.textContent.trim();
-    const media = gsap.matchMedia();
-    media.add('(prefers-reduced-motion: no-preference)', () => {
-      statement.setAttribute('aria-label', statementText);
-      statement.replaceChildren(...statementText.split(/\s+/).flatMap((word, i) => {
-        const span = document.createElement('span');
-        span.className = 'reveal-word';
-        span.setAttribute('aria-hidden', 'true');
-        span.dataset.word = word;
-        span.textContent = word;
-        span.style.setProperty('--lit', '0');
-        return i ? [document.createTextNode(' '), span] : [span];
-      }));
-      root.classList.add('motion-ready');
-      gsap.to('.unfold-phone', {
-        rotateX: 0, scale: 1, y: 0, ease: 'none',
-        scrollTrigger: { trigger: '.unfold', start: 'top top', end: 'bottom bottom', scrub: true }
-      });
-      gsap.to('.reveal-word', {
-        '--lit': 1, duration: 1, stagger: 1, ease: 'none',
-        scrollTrigger: { trigger: '.honest', start: 'top top', end: 'bottom bottom', scrub: true }
-      });
-      gsap.to('.scroll-progress', {
-        scaleX: 1, ease: 'none',
-        scrollTrigger: { trigger: document.body, start: 'top top', end: 'bottom bottom', scrub: true }
-      });
-      return () => {
-        root.classList.remove('motion-ready');
-        statement.textContent = statementText;
-        statement.removeAttribute('aria-label');
-      };
-    });
-    if (document.fonts) document.fonts.ready.then(() => ScrollTrigger.refresh());
-  }
 
   // All 66 figures are in the HTML. Buttons and key handling only add a
   // convenient way to move the native horizontal scroller.
@@ -258,18 +250,58 @@
   rail.addEventListener('scroll', syncRailButtons, { passive: true });
   syncRailButtons();
 
+  if (hasObserver && window.gsap && window.ScrollTrigger) {
+    const { gsap, ScrollTrigger } = window;
+    gsap.registerPlugin(ScrollTrigger);
+    const media = gsap.matchMedia();
+    media.add('(prefers-reduced-motion: no-preference)', () => {
+      gsap.to('.scroll-progress', {
+        scaleX: 1, ease: 'none',
+        scrollTrigger: { trigger: document.body, start: 'top top', end: 'bottom bottom', scrub: true }
+      });
+    });
+
+    const painting = rail.querySelector('.poster')?.querySelector('.painting');
+    const chapters = painting?.querySelector('.chapters');
+    if (chapters && !motionBlocked()) {
+      const rows = 15;
+      const columns = 10;
+      const cells = document.createDocumentFragment();
+      for (let index = 0; index < rows * columns; index++) {
+        const cell = document.createElement('i');
+        cell.style.opacity = '0.4';
+        cells.append(cell);
+      }
+      chapters.append(cells);
+
+      function clearChapters() {
+        reveal.scrollTrigger?.kill(false);
+        reveal.kill();
+        chapters.replaceChildren();
+        finishPainting = undefined;
+      }
+
+      // A one-shot ripple, independent of scroll speed or direction.
+      // https://gsap.com/docs/v3/Plugins/ScrollTrigger/#once
+      const reveal = gsap.to(chapters.children, {
+        opacity: 0,
+        duration: 0.55,
+        ease: 'sine.out',
+        stagger: { grid: [rows, columns], from: 0, amount: 0.95 },
+        scrollTrigger: { trigger: painting, start: 'top 90%', once: true },
+        onComplete: clearChapters
+      });
+      finishPainting = clearChapters;
+    }
+    if (document.fonts) document.fonts.ready.then(() => ScrollTrigger.refresh());
+  }
+
   // The mobile download bar is never a hidden keyboard stop, and stays away
   // from the closing CTA/footer. Keep it visible while its link has focus.
   const hero = document.querySelector('.hero');
   const closing = document.getElementById('close');
   const sticky = document.getElementById('sticky-cta');
-  if (hasObserver) {
-    sticky.hidden = false;
-    const heroObserver = new IntersectionObserver(([entry]) => {
-      if (!entry.isIntersecting) finishHero();
-    });
-    heroObserver.observe(hero);
-  }
+  if (hasObserver) sticky.hidden = false;
 
   function syncSticky() {
     if (!hasObserver) return;
