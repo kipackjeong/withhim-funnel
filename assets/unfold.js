@@ -41,7 +41,7 @@
         video.pause();
       } else {
         if (!video.hasAttribute('src')) video.src = video.dataset.src;
-        if (!video.paused || pendingPlayback.has(video)) return;
+        if (!video.paused || video.ended || pendingPlayback.has(video)) return;
         pendingPlayback.add(video);
         video.play().then(() => {
           pendingPlayback.delete(video);
@@ -67,84 +67,23 @@
   });
 
   if (hasObserver) {
+    // Wait for the verse and its reference, not just the top of the phone.
+    const visibleFraction = 0.55;
     const videoObserver = new IntersectionObserver(entries => {
       entries.forEach(entry => {
-        videoVisibility.set(entry.target, entry.isIntersecting && entry.intersectionRatio >= 0.12);
+        videoVisibility.set(entry.target, entry.intersectionRatio >= visibleFraction);
       });
       syncVideos();
-    }, { threshold: [0, 0.12] });
+    }, { threshold: visibleFraction });
     videos.forEach(video => videoObserver.observe(video));
   }
 
-  // The approved HTML hero is an illustrative demo, not a microphone input.
-  // Build only its word spans in JS; the verse is already readable in HTML.
-  const verse = document.getElementById('verse-words');
-  const screen = document.getElementById('alarm-screen');
-  const chip = document.getElementById('alarm-chip');
-  const chipText = document.getElementById('alarm-chip-text');
-  const heroWords = verse.textContent.trim().split(/\s+/);
-  const spans = heroWords.map(word => {
-    const span = document.createElement('span');
-    span.textContent = word;
-    return span;
-  });
-  verse.replaceChildren(...spans.flatMap((span, i) => i ? [document.createTextNode(' '), span] : [span]));
-  let heroState = 'waiting';
-  let heroObserver;
-  let heroTimer;
-
-  function finishHero() {
-    if (heroState === 'done') return;
-    heroState = 'done';
-    heroObserver?.disconnect();
-    window.clearTimeout(heroTimer);
-    spans.forEach(span => span.classList.add('lit'));
-    screen.classList.remove('listening');
-    chip.classList.remove('ringing');
-    chip.classList.add('done');
-    chipText.textContent = 'Alarm off';
-  }
-
-  function startHero() {
-    heroState = 'playing';
-    chip.classList.add('ringing');
-    let index = 0;
-    function lightNextWord() {
-      spans[index++].classList.add('lit');
-      heroTimer = index < spans.length
-        ? window.setTimeout(lightNextWord, 230)
-        : window.setTimeout(finishHero, 500);
-    }
-    heroTimer = window.setTimeout(() => {
-      screen.classList.add('listening');
-      chipText.textContent = 'Reading aloud';
-      lightNextWord();
-    }, 1400);
-  }
-
-  if (!hasObserver || motionBlocked()) {
-    finishHero();
-  } else {
-    const startRatio = 0.4;
-    heroObserver = new IntersectionObserver(entries => {
-      if (motionBlocked()) {
-        finishHero();
-        return;
-      }
-      for (const entry of entries) {
-        if (heroState === 'waiting' && entry.isIntersecting && entry.intersectionRatio >= startRatio) {
-          startHero();
-        } else if (heroState === 'playing' && !entry.isIntersecting) {
-          finishHero();
-        }
-      }
-    }, { threshold: [0, startRatio] });
-    heroObserver.observe(screen);
-  }
-
-  function finishDemos() {
-    finishHero();
-    finishPainting?.();
+  // Play the recorded reading once. Keep the voice trace still when playback stops.
+  const reading = document.getElementById('alarm-screen');
+  const phone = reading.closest('.hero-phone');
+  reading.addEventListener('playing', () => phone.classList.add('reading'));
+  for (const event of ['pause', 'ended', 'emptied', 'waiting']) {
+    reading.addEventListener(event, () => phone.classList.remove('reading'));
   }
 
   // The sticky stage needs room for both the phone and the reading column.
@@ -190,13 +129,13 @@
   demoToggle.hidden = false;
   demoToggle.addEventListener('click', () => {
     demosPaused = !demosPaused;
-    if (demosPaused) finishDemos();
+    if (demosPaused) finishPainting?.();
     syncDemoControl();
     syncVideos();
   });
 
   function motionContextChanged() {
-    if (motion.matches) finishDemos();
+    if (motion.matches) finishPainting?.();
     configureDay();
     syncDemoControl();
     syncVideos();
@@ -210,11 +149,11 @@
   syncDemoControl();
 
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) finishDemos();
+    if (document.hidden) finishPainting?.();
     syncVideos();
   });
   window.addEventListener('pagehide', () => {
-    finishDemos();
+    finishPainting?.();
     videos.forEach(video => video.pause());
   });
   window.addEventListener('pageshow', () => {
